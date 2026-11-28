@@ -47,5 +47,14 @@
             android:layout_height="wrap_content"
             android:text="Share video"
             android:visibility="gone" />
+
+        <!-- Instagram hides many posts (and all private ones) behind a login -->
+        <Button
+            android:id="@+id/instagram"
+            style="?android:attr/borderlessButtonStyle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="32dp"
+            android:text="Log in to Instagram" />
     </LinearLayout>
 </ScrollView>

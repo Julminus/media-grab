@@ -3,7 +3,9 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- allowBackup=false: keeps the Instagram session cookie out of cloud/adb backups -->
     <application
+        android:allowBackup="false"
         android:extractNativeLibs="true"
         android:icon="@mipmap/ic_launcher"
         android:label="MediaGrab"
@@ -26,5 +28,11 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".InstagramLoginActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:exported="false"
+            android:label="Log in to Instagram" />
     </application>
 </manifest>

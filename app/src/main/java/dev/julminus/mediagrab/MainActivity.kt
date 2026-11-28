@@ -75,15 +75,17 @@ private object Downloader {
     private fun download(app: Context, link: String) {
         val dir = File(app.cacheDir, "download").apply { deleteRecursively(); mkdirs() }
         val ytCache = File(app.cacheDir, "yt-dlp").path // reused by the 2nd call, so YouTube's JS challenge is solved once
+        val loggedIn = instagramCookies(app).exists()
+        // yt-dlp rewrites its cookie file on exit; give it a throwaway copy so a logout mid-download sticks
+        val cookies = File(dir, "cookies.txt")
+        fun YoutubeDLRequest.common() = addOption("--no-playlist").addOption("--cache-dir", ytCache)
+            .apply { if (loggedIn) addOption("--cookies", cookies.path) }
         try {
-            val info = YoutubeDL.getInfo(
-                YoutubeDLRequest(link).addOption("--no-playlist").addOption("--cache-dir", ytCache)
-            )
+            if (loggedIn) instagramCookies(app).copyTo(cookies)
+            val info = YoutubeDL.getInfo(YoutubeDLRequest(link).common())
             update { status = "${info.extractorKey}\n${info.title}\nby ${info.uploader ?: "unknown"}" }
 
-            val request = YoutubeDLRequest(link)
-                .addOption("--no-playlist")
-                .addOption("--cache-dir", ytCache)
+            val request = YoutubeDLRequest(link).common()
                 // best resolution first; prefer VP9 over AV1 and AAC over Opus so every phone plays the mp4
                 .addOption("-S", "res,fps,vcodec:vp9,acodec:aac")
                 .addOption("--merge-output-format", "mp4")
@@ -101,7 +103,8 @@ private object Downloader {
             }
         } catch (e: Exception) {
             // yt-dlp's stderr is mostly warnings; the ERROR line is the one that explains the failure
-            val msg = e.message?.lines()?.lastOrNull { "ERROR" in it } ?: e.message ?: e.toString()
+            var msg = e.message?.lines()?.lastOrNull { "ERROR" in it } ?: e.message ?: e.toString()
+            if ("[Instagram]" in msg && !loggedIn) msg += "\n\nTap \"Log in to Instagram\" below, then try again."
             update { status = "Failed: $msg" }
         } finally {
             dir.deleteRecursively()
@@ -136,6 +139,7 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var progress: ProgressBar
     private lateinit var share: Button
+    private lateinit var instagram: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -144,6 +148,15 @@ class MainActivity : Activity() {
         status = findViewById(R.id.status)
         progress = findViewById(R.id.progress)
         share = findViewById(R.id.share)
+        instagram = findViewById(R.id.instagram)
+        instagram.setOnClickListener {
+            if (instagramCookies(this).exists()) {
+                logOutOfInstagram(this)
+                showInstagramState()
+            } else {
+                startActivity(Intent(this, InstagramLoginActivity::class.java))
+            }
+        }
 
         url.setText(Downloader.link) // before the watcher is attached, so a re-created screen doesn't re-download
         findViewById<Button>(R.id.download).setOnClickListener { start() }
@@ -166,6 +179,15 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleShare(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        showInstagramState() // may have just come back from the login screen
+    }
+
+    private fun showInstagramState() {
+        instagram.text = if (instagramCookies(this).exists()) "Log out of Instagram" else "Log in to Instagram"
     }
 
     override fun onDestroy() {

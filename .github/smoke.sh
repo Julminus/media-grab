@@ -18,4 +18,9 @@ adb shell ls -la /sdcard/Movies/MediaGrab | tee smoke/files.txt
 adb pull /sdcard/Movies/MediaGrab smoke/
 adb logcat -d > smoke/logcat.txt
 grep -o 'text="[^"]*"' smoke/ui.xml
+# The Instagram login screen should open (can't actually log in from CI; just capture it)
+read -r x1 y1 x2 y2 < <(grep -o 'text="LOG IN TO INSTAGRAM"[^>]*' smoke/ui.xml | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' ')
+adb shell input tap $(( (x1 + x2) / 2 )) $(( (y1 + y2) / 2 ))
+sleep 15
+adb exec-out screencap -p > smoke/login.png
 exit $ok

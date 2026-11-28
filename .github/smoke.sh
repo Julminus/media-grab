@@ -25,8 +25,12 @@ sleep 5
 adb exec-out screencap -p > smoke/screen-dark.png
 adb shell cmd uimode night no
 sleep 5
-# The Instagram login screen should open (can't actually log in from CI; just capture it)
-read -r x1 y1 x2 y2 < <(grep -o 'text="Log in to Instagram"[^>]*' smoke/ui.xml | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' ')
+# The Instagram login screen should open (can't actually log in from CI; just capture it).
+# The row can sit below the fold on small screens, so scroll to the bottom and look again.
+adb shell input swipe 200 1000 200 100 300
+sleep 1
+adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml > smoke/ui-bottom.xml
+read -r x1 y1 x2 y2 < <(grep -o 'text="Log in to Instagram"[^>]*' smoke/ui-bottom.xml | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' ')
 adb shell input tap $(( (x1 + x2) / 2 )) $(( (y1 + y2) / 2 ))
 sleep 15
 adb exec-out screencap -p > smoke/login.png

@@ -15,7 +15,7 @@ sleep 3
 adb exec-out screencap -p > smoke/screen.png
 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml > smoke/ui.xml
 adb shell ls -la /sdcard/Movies/MediaGrab | tee smoke/files.txt
-adb shell 'for f in /sdcard/Movies/MediaGrab/*.mp4; do cat "$f"; break; done' > smoke/video.mp4 2>/dev/null
+adb pull /sdcard/Movies/MediaGrab smoke/
 adb logcat -d > smoke/logcat.txt
 grep -o 'text="[^"]*"' smoke/ui.xml
 exit $ok

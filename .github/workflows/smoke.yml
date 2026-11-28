@@ -5,8 +5,9 @@ on:
   workflow_dispatch:
     inputs:
       url:
+        # YouTube bot-blocks GitHub's datacenter IPs, so the default is a site that doesn't
         description: Link to download
-        default: https://www.youtube.com/watch?v=jNQXAC9IVRw
+        default: https://archive.org/details/Popeye_forPresident
 
 jobs:
   smoke:

@@ -3,6 +3,16 @@
 set -u
 mkdir -p smoke
 adb install -r app/build/outputs/apk/debug/app-debug.apk
+# Clean status bar for screenshots (fixed clock, full battery, no notification icons)
+adb shell settings put global sysui_demo_allowed 1
+for cmd in "enter" "clock -e hhmm 0941" "battery -e level 100 -e plugged false" \
+  "network -e wifi show -e level 4 -e mobile hide" "notifications -e visible false"; do
+  adb shell am broadcast -a com.android.systemui.demo -e command $cmd >/dev/null
+done
+# Open the app normally first (home screenshot), then share the link into the running app
+adb shell am start -n dev.julminus.mediagrab/.MainActivity
+sleep 6
+adb exec-out screencap -p > smoke/home.png
 adb shell "am start -n dev.julminus.mediagrab/.MainActivity -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT 'Look at this $URL'"
 ok=1
 for i in $(seq 72); do # up to 6 minutes

@@ -27,7 +27,8 @@ adb shell cmd uimode night no
 sleep 5
 # The Instagram login screen should open (can't actually log in from CI; just capture it).
 # The row can sit below the fold on small screens, so scroll to the bottom and look again.
-adb shell input swipe 200 1000 200 100 300
+read -r w h < <(adb shell wm size | grep -o '[0-9]\+x[0-9]\+' | tail -1 | tr x ' ')
+adb shell input swipe $((w / 2)) $((h * 8 / 10)) $((w / 2)) $((h * 2 / 10)) 300
 sleep 1
 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml > smoke/ui-bottom.xml
 read -r x1 y1 x2 y2 < <(grep -o 'text="Log in to Instagram"[^>]*' smoke/ui-bottom.xml | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' ')

@@ -3,7 +3,7 @@
     <!-- Outfit is a variable font whose default instance is Thin, so the weight is always set -->
     <style name="Text.Heading" parent="">
         <item name="android:fontFamily">@font/outfit</item>
-        <item name="android:fontVariationSettings">'wght' 600</item>
+        <item name="android:fontVariationSettings">"'wght' 600"</item>
         <item name="android:textColor">@color/text</item>
     </style>
 

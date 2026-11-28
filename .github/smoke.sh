@@ -3,6 +3,9 @@
 set -u
 mkdir -p smoke
 adb install -r app/build/outputs/apk/debug/app-debug.apk
+# The software-rendered emulator makes system apps (Pixel Launcher) ANR; keep their dialogs off the screenshots
+adb shell settings put global hide_error_dialogs 1
+adb shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS >/dev/null
 # Clean status bar for screenshots (fixed clock, full battery, no notification icons)
 adb shell settings put global sysui_demo_allowed 1
 for cmd in "enter" "clock -e hhmm 0941" "battery -e level 100 -e plugged false" \

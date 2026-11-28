@@ -9,7 +9,7 @@
         android:extractNativeLibs="true"
         android:icon="@mipmap/ic_launcher"
         android:label="MediaGrab"
-        android:theme="@android:style/Theme.Material.Light.DarkActionBar">
+        android:theme="@style/Theme.MediaGrab">
 
         <activity
             android:name=".MainActivity"
@@ -33,6 +33,7 @@
             android:name=".InstagramLoginActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:exported="false"
-            android:label="Log in to Instagram" />
+            android:label="Log in to Instagram"
+            android:theme="@style/Theme.MediaGrab.Login" />
     </application>
 </manifest>

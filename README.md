@@ -38,3 +38,5 @@ and publishes it as a GitHub release.
 
 Built on [youtubedl-android](https://github.com/yausername/youtubedl-android)
 (yt-dlp + Python + ffmpeg + QuickJS). Licensed GPL-3.0.
+Icons from [Lucide](https://lucide.dev) (ISC). Headings use the [Outfit](https://github.com/Outfitio/Outfit-Fonts)
+font ([OFL](licenses/OFL-Outfit.txt)).

@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Base.MediaGrab" parent="android:Theme.Material.Light.NoActionBar" />
+
+    <style name="Theme.MediaGrab" parent="Base.MediaGrab">
+        <!-- colorPrimary only paints the login screen's action bar; colorAccent drives controls -->
+        <item name="android:colorPrimary">@color/surface</item>
+        <item name="android:colorAccent">@color/primary</item>
+        <item name="android:colorControlHighlight">@color/ripple</item>
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:statusBarColor">@color/bg</item>
+        <item name="android:navigationBarColor">@color/bg</item>
+        <item name="android:windowLightStatusBar">@bool/light_bars</item>
+        <item name="android:windowLightNavigationBar">@bool/light_bars</item>
+        <item name="android:textColorPrimary">@color/text</item>
+        <item name="android:textColorSecondary">@color/text_secondary</item>
+        <item name="android:textColorHint">@color/text_secondary</item>
+        <item name="android:textColorHighlight">@color/primary_container</item>
+    </style>
+
+    <style name="Theme.MediaGrab.Login">
+        <item name="android:windowActionBar">true</item>
+        <item name="android:windowNoTitle">false</item>
+        <item name="android:statusBarColor">@color/surface</item>
+    </style>
+</resources>

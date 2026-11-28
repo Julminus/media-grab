@@ -5,11 +5,12 @@ mkdir -p smoke
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb shell "am start -n dev.julminus.mediagrab/.MainActivity -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT 'Look at this $URL'"
 ok=1
-for _ in $(seq 72); do # up to 6 minutes
+for i in $(seq 72); do # up to 6 minutes
   sleep 5
+  [ "$i" -eq 4 ] && adb exec-out screencap -p > smoke/progress.png
   if adb shell ls /sdcard/Movies/MediaGrab 2>/dev/null | grep -q '\.mp4'; then ok=0; break; fi
   adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
-  adb shell cat /sdcard/ui.xml 2>/dev/null | grep -q 'Failed' && break
+  adb shell cat /sdcard/ui.xml 2>/dev/null | grep -q "Couldn't download" && break
 done
 sleep 3
 adb exec-out screencap -p > smoke/screen.png
@@ -18,8 +19,14 @@ adb shell ls -la /sdcard/Movies/MediaGrab | tee smoke/files.txt
 adb pull /sdcard/Movies/MediaGrab smoke/
 adb logcat -d > smoke/logcat.txt
 grep -o 'text="[^"]*"' smoke/ui.xml
+# Dark theme (this also re-creates the activity, so the result must survive it)
+adb shell cmd uimode night yes
+sleep 5
+adb exec-out screencap -p > smoke/screen-dark.png
+adb shell cmd uimode night no
+sleep 5
 # The Instagram login screen should open (can't actually log in from CI; just capture it)
-read -r x1 y1 x2 y2 < <(grep -o 'text="LOG IN TO INSTAGRAM"[^>]*' smoke/ui.xml | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' ')
+read -r x1 y1 x2 y2 < <(grep -o 'text="Log in to Instagram"[^>]*' smoke/ui.xml | grep -o 'bounds="[^"]*"' | grep -o '[0-9]\+' | tr '\n' ' ')
 adb shell input tap $(( (x1 + x2) / 2 )) $(( (y1 + y2) / 2 ))
 sleep 15
 adb exec-out screencap -p > smoke/login.png

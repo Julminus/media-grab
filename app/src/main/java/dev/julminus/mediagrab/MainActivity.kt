@@ -1,6 +1,7 @@
 package dev.julminus.mediagrab
 
 import android.app.Activity
+import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
@@ -12,9 +13,16 @@ import android.os.Looper
 import android.provider.MediaStore
 import android.text.Editable
 import android.text.TextWatcher
+import android.transition.AutoTransition
+import android.transition.TransitionManager
 import android.view.View
+import android.view.ViewGroup
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.OvershootInterpolator
+import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
@@ -27,6 +35,14 @@ import java.util.concurrent.Executors
 /** Pulls the first link out of pasted/shared text, e.g. "Check this out! https://vm.tiktok.com/x/ #fyp". */
 internal fun findUrl(text: CharSequence?): String? = text?.let { Regex("""https?://\S+""").find(it)?.value }
 
+/** yt-dlp's stderr is mostly warnings; keep the ERROR line, minus its "ERROR: [Site] id: " prefix. */
+internal fun friendlyError(stderr: String): String {
+    val line = stderr.lines().lastOrNull { "ERROR" in it } ?: stderr
+    return line.substringAfter("ERROR: ").replace(Regex("""^\[[^\]]+] [^:]+: """), "").trim()
+}
+
+internal enum class Phase { IDLE, WORKING, DONE, FAILED }
+
 /**
  * Download state lives here, not in the Activity: Android re-creates the Activity on theme, wallpaper
  * and config changes, and a running download has to survive that. Fields are only touched on the main thread.
@@ -35,9 +51,12 @@ private object Downloader {
     private val worker = Executors.newSingleThreadExecutor() // library init runs first; downloads never overlap
     private val main = Handler(Looper.getMainLooper())
     private var started = false
-    var busy = false
+    var phase = Phase.IDLE
     var link = ""
-    var status = ""
+    var platform = ""
+    var title = ""
+    var uploader = ""
+    var error = ""
     var percent = -1f
     var uris = emptyList<Uri>()
     var screen: MainActivity? = null
@@ -52,20 +71,23 @@ private object Downloader {
                 YoutubeDL.init(app)
                 FFmpeg.init(app)
             } catch (e: Exception) {
-                update { status = "Failed to start downloader: ${e.message}" }
+                update { error = "Couldn't start the downloader: ${e.message}"; phase = Phase.FAILED }
             }
             runCatching { YoutubeDL.updateYoutubeDL(app) } // sites break old yt-dlp often; offline is fine
         }
     }
 
     fun start(app: Context, link: String) {
-        if (busy) {
+        if (phase == Phase.WORKING) {
             Toast.makeText(app, "Wait for the current download to finish", Toast.LENGTH_SHORT).show()
             return
         }
-        busy = true
+        phase = Phase.WORKING
         this.link = link
-        status = "Detecting platform…"
+        platform = ""
+        title = ""
+        uploader = ""
+        error = ""
         percent = -1f
         uris = emptyList()
         screen?.render()
@@ -83,7 +105,11 @@ private object Downloader {
         try {
             if (loggedIn) instagramCookies(app).copyTo(cookies)
             val info = YoutubeDL.getInfo(YoutubeDLRequest(link).common())
-            update { status = "${info.extractorKey}\n${info.title}\nby ${info.uploader ?: "unknown"}" }
+            update {
+                platform = info.extractorKey.orEmpty()
+                title = info.title.orEmpty()
+                uploader = info.uploader.orEmpty()
+            }
 
             val request = YoutubeDLRequest(link).common()
                 // best resolution first; prefer VP9 over AV1 and AAC over Opus so every phone plays the mp4
@@ -97,18 +123,14 @@ private object Downloader {
             val files = dir.listFiles { f -> f.extension == "mp4" }.orEmpty()
             check(files.isNotEmpty()) { "No video found at that link." }
             val saved = files.map { saveToGallery(app, it) }
-            update {
-                status += "\n\nSaved to Movies/MediaGrab:\n" + files.joinToString("\n") { it.name }
-                uris = saved
-            }
+            update { uris = saved; phase = Phase.DONE }
         } catch (e: Exception) {
-            // yt-dlp's stderr is mostly warnings; the ERROR line is the one that explains the failure
-            var msg = e.message?.lines()?.lastOrNull { "ERROR" in it } ?: e.message ?: e.toString()
-            if ("[Instagram]" in msg && !loggedIn) msg += "\n\nTap \"Log in to Instagram\" below, then try again."
-            update { status = "Failed: $msg" }
+            val raw = e.message ?: e.toString()
+            var msg = friendlyError(raw)
+            if ("[Instagram]" in raw && !loggedIn) msg += "\n\nTap \"Log in to Instagram\" below, then try again."
+            update { error = msg; phase = Phase.FAILED }
         } finally {
             dir.deleteRecursively()
-            update { busy = false }
         }
     }
 
@@ -135,21 +157,33 @@ private object Downloader {
 }
 
 class MainActivity : Activity() {
-    private lateinit var url: EditText
-    private lateinit var status: TextView
-    private lateinit var progress: ProgressBar
-    private lateinit var share: Button
-    private lateinit var instagram: Button
+    private val root: ViewGroup by lazy { findViewById(R.id.root) }
+    private val url: EditText by lazy { findViewById(R.id.url) }
+    private val fieldError: TextView by lazy { findViewById(R.id.field_error) }
+    private val download: Button by lazy { findViewById(R.id.download) }
+    private val card: View by lazy { findViewById(R.id.card) }
+    private val platform: TextView by lazy { findViewById(R.id.platform) }
+    private val videoTitle: TextView by lazy { findViewById(R.id.title) } // not "title": Activity.getTitle() is final
+    private val uploader: TextView by lazy { findViewById(R.id.uploader) }
+    private val statusIcon: ImageView by lazy { findViewById(R.id.status_icon) }
+    private val message: TextView by lazy { findViewById(R.id.message) }
+    private val percent: TextView by lazy { findViewById(R.id.percent) }
+    private val progress: ProgressBar by lazy { findViewById(R.id.progress) }
+    private val share: Button by lazy { findViewById(R.id.share) }
+    private val instagramIcon: ImageView by lazy { findViewById(R.id.instagram_icon) }
+    private val instagramTitle: TextView by lazy { findViewById(R.id.instagram_title) }
+    private val instagramHint: TextView by lazy { findViewById(R.id.instagram_hint) }
+    private var shown = Phase.IDLE to "" // last phase + title rendered, to animate only real changes
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-        url = findViewById(R.id.url)
-        status = findViewById(R.id.status)
-        progress = findViewById(R.id.progress)
-        share = findViewById(R.id.share)
-        instagram = findViewById(R.id.instagram)
-        instagram.setOnClickListener {
+
+        url.setText(Downloader.link) // before the watcher is attached, so a re-created screen doesn't re-download
+        download.setOnClickListener { start() }
+        share.setOnClickListener { shareVideos(Downloader.uris) }
+        findViewById<View>(R.id.paste).setOnClickListener { paste() }
+        findViewById<View>(R.id.instagram).setOnClickListener {
             if (instagramCookies(this).exists()) {
                 logOutOfInstagram(this)
                 showInstagramState()
@@ -157,21 +191,19 @@ class MainActivity : Activity() {
                 startActivity(Intent(this, InstagramLoginActivity::class.java))
             }
         }
-
-        url.setText(Downloader.link) // before the watcher is attached, so a re-created screen doesn't re-download
-        findViewById<Button>(R.id.download).setOnClickListener { start() }
-        share.setOnClickListener { shareVideos(Downloader.uris) }
         url.setOnEditorActionListener { _, _, _ -> start(); true }
         url.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun afterTextChanged(s: Editable?) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                fieldError.visibility = View.GONE
                 if (count > 1 && findUrl(s) != null) start() // pasted or shared, not typed
             }
         })
 
         Downloader.screen = this
         Downloader.init(applicationContext)
+        shown = Downloader.phase to Downloader.title // a re-created screen shows the current state without replaying animations
         render()
         if (savedInstanceState == null) handleShare(intent)
     }
@@ -186,10 +218,6 @@ class MainActivity : Activity() {
         showInstagramState() // may have just come back from the login screen
     }
 
-    private fun showInstagramState() {
-        instagram.text = if (instagramCookies(this).exists()) "Log out of Instagram" else "Log in to Instagram"
-    }
-
     override fun onDestroy() {
         if (Downloader.screen === this) Downloader.screen = null
         super.onDestroy()
@@ -199,21 +227,102 @@ class MainActivity : Activity() {
         findUrl(intent.getStringExtra(Intent.EXTRA_TEXT))?.let { url.setText(it) } // the text watcher starts it
     }
 
+    private fun paste() {
+        val clip = getSystemService(ClipboardManager::class.java).primaryClip
+        val link = findUrl(clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this))
+        if (link == null) showFieldError("There's no link on your clipboard. Copy one from TikTok, YouTube or Instagram first.")
+        else url.setText(link) // the text watcher starts it
+    }
+
     private fun start() {
-        val link = findUrl(url.text)
-        if (link == null) {
-            status.text = "That doesn't look like a link."
-            return
-        }
+        val link = findUrl(url.text) ?: return showFieldError("That doesn't look like a link. It should start with https://")
+        getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(url.windowToken, 0)
+        url.clearFocus()
         Downloader.start(applicationContext, link)
     }
 
+    private fun showFieldError(text: String) {
+        fieldError.text = text
+        fieldError.visibility = View.VISIBLE
+    }
+
+    private fun showInstagramState() {
+        val loggedIn = instagramCookies(this).exists()
+        instagramIcon.setImageResource(if (loggedIn) R.drawable.ic_log_out else R.drawable.ic_log_in)
+        instagramTitle.text = if (loggedIn) "Log out of Instagram" else "Log in to Instagram"
+        instagramHint.text = if (loggedIn) "Logged in. Private posts you can see will download."
+        else "For private posts and posts that need an account"
+    }
+
     fun render() {
-        status.text = Downloader.status
-        progress.visibility = if (Downloader.busy) View.VISIBLE else View.INVISIBLE
-        progress.isIndeterminate = Downloader.percent <= 0
-        progress.progress = Downloader.percent.toInt()
-        share.visibility = if (Downloader.uris.isEmpty()) View.GONE else View.VISIBLE
+        val d = Downloader
+        // Animate when the screen's structure changes (phase or title), never on progress ticks.
+        // Platform animators honour the system "Remove animations" setting on their own.
+        if (shown != (d.phase to d.title)) {
+            TransitionManager.beginDelayedTransition(root, AutoTransition().setDuration(220).excludeTarget(card, true))
+            if (shown.first == Phase.IDLE) rise(card)
+            if (d.phase == Phase.DONE && shown.first != Phase.DONE) pop(statusIcon)
+            shown = d.phase to d.title
+        }
+
+        val working = d.phase == Phase.WORKING
+        val p = d.percent.toInt()
+        val knownProgress = working && p in 1..99 // -1 = starting, 100 = merging/finishing
+
+        download.isEnabled = !working
+        download.text = if (working) "Downloading…" else "Download"
+        card.show(d.phase != Phase.IDLE)
+        platform.text = d.platform
+        platform.show(d.platform.isNotEmpty())
+        videoTitle.text = d.title.ifEmpty {
+            if (d.phase == Phase.FAILED) "Couldn't download this" else Uri.parse(d.link).host?.removePrefix("www.").orEmpty()
+        }
+        uploader.text = "by ${d.uploader}"
+        uploader.show(d.uploader.isNotEmpty())
+
+        message.text = when (d.phase) {
+            Phase.DONE -> if (d.uris.size > 1) "Saved ${d.uris.size} videos to Movies/MediaGrab" else "Saved to Movies/MediaGrab"
+            Phase.FAILED -> d.error
+            else -> when {
+                d.title.isEmpty() -> "Finding the video…"
+                p < 0 -> "Starting download…"
+                p >= 100 -> "Finishing up…"
+                else -> "Downloading"
+            }
+        }
+        message.setTextColor(getColor(when (d.phase) {
+            Phase.DONE -> R.color.success
+            Phase.FAILED -> R.color.error
+            else -> R.color.text_secondary
+        }))
+        statusIcon.show(d.phase == Phase.DONE || d.phase == Phase.FAILED)
+        statusIcon.setImageResource(if (d.phase == Phase.FAILED) R.drawable.ic_alert_circle else R.drawable.ic_check_circle)
+        statusIcon.imageTintList = message.textColors
+
+        percent.text = "$p%"
+        percent.show(knownProgress)
+        progress.show(working)
+        progress.isIndeterminate = !knownProgress
+        if (knownProgress) progress.setProgress(p, true)
+        share.show(d.phase == Phase.DONE)
+    }
+
+    /** Card enters by fading up from just below the button that created it. */
+    private fun rise(v: View) {
+        v.alpha = 0f
+        v.translationY = 16 * resources.displayMetrics.density
+        v.animate().alpha(1f).translationY(0f).setDuration(260).setInterpolator(DecelerateInterpolator(2f))
+    }
+
+    /** Small, quick settle on the success check; failures stay still. */
+    private fun pop(v: View) {
+        v.scaleX = 0.6f
+        v.scaleY = 0.6f
+        v.animate().scaleX(1f).scaleY(1f).setDuration(240).setInterpolator(OvershootInterpolator(1.4f))
+    }
+
+    private fun View.show(visible: Boolean) {
+        visibility = if (visible) View.VISIBLE else View.GONE
     }
 
     private fun shareVideos(uris: List<Uri>) {

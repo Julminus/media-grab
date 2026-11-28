@@ -13,6 +13,29 @@ Android app that downloads videos from TikTok, YouTube, Instagram and the
 - **Metadata embedded**: title, uploader, upload date, description, source URL.
 - Saved to `Movies/MediaGrab`, so it shows up in your gallery. **Share video** sends it to any app.
 - **Instagram login**: tap **Log in to Instagram** and sign in on instagram.com inside the app. Login-only posts then work, and so do private accounts you follow.
+
+## What to expect
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/home.png" width="240" alt="MediaGrab home screen: a Video link field with a paste button, a Download button, and a Log in to Instagram option">
+      <br><sub><b>1.</b> Paste or share a link</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/done.png" width="240" alt="Finished download: a card showing the detected site PEERTUBE, the title What is PeerTube? by Framasoft, Saved to Movies/MediaGrab, and a Share video button">
+      <br><sub><b>2.</b> It detects the site and downloads</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="docs/screenshots/dark.png" width="240" alt="The same finished download in dark mode">
+      <br><sub><b>3.</b> Follows your dark mode</sub>
+    </td>
+  </tr>
+</table>
+
+1. Copy a video link, or tap **Share** in TikTok, YouTube or Instagram and pick **MediaGrab**.
+2. The download starts by itself. A card shows which site it detected, the title and the uploader, with a progress bar while it works.
+3. When it's done, the video is in your gallery under **Movies/MediaGrab** as `Video Title.mp4`. Tap **Share video** to send it anywhere.
 - yt-dlp updates itself each time the app opens, so it keeps working when sites change.
 
 ## Install

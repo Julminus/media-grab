@@ -2,6 +2,17 @@
 # Runs inside the emulator job. Exits 0 only if every check below passes.
 set -u
 mkdir -p smoke
+# Pages of tiny videos, served from this machine: the emulator sees it as 10.0.2.2
+www=$(mktemp -d)
+cp .github/fixtures/clip.mp4 "$www/"
+echo '<title>One clip</title><video src="clip.mp4"></video>' > "$www/one.html" # for URL=http://10.0.2.2:8791/one.html
+echo '<title>Same name</title><video src="clip.mp4"></video>' > "$www/same.html"
+{
+  echo '<title>Clip list</title>'
+  for i in $(seq 22); do [ "$i" -eq 2 ] && f=gone.mp4 || f=clip.mp4; echo "<video src=\"$f?n=$i\"></video>"; done
+} > "$www/list.html"
+python3 -m http.server 8791 -d "$www" >/dev/null 2>&1 &
+server=$!
 adb install -r app/build/outputs/apk/release/app-release.apk
 # The software-rendered emulator makes system apps (Pixel Launcher) ANR; keep their dialogs off the screenshots
 adb shell settings put global hide_error_dialogs 1
@@ -56,16 +67,6 @@ sleep 8
 adb exec-out screencap -p > smoke/recents.png
 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml > smoke/ui-recents.xml
 grep -q 'text="Download"' smoke/ui-recents.xml || { echo "FAIL: old share downloaded again from Recents"; ok=1; }
-# Pages of tiny videos, served from this machine: the emulator sees it as 10.0.2.2
-www=$(mktemp -d)
-cp .github/fixtures/clip.mp4 "$www/"
-echo '<title>Same name</title><video src="clip.mp4"></video>' > "$www/same.html"
-{
-  echo '<title>Clip list</title>'
-  for i in $(seq 22); do [ "$i" -eq 2 ] && f=gone.mp4 || f=clip.mp4; echo "<video src=\"$f?n=$i\"></video>"; done
-} > "$www/list.html"
-python3 -m http.server 8791 -d "$www" >/dev/null 2>&1 &
-server=$!
 share() { # page name; waits for the result and leaves the screen's text in smoke/ui-<name>.xml
   adb shell "am start -n dev.julminus.mediagrab/.MainActivity -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT 'http://10.0.2.2:8791/$1.html'"
   for _ in $(seq 48); do

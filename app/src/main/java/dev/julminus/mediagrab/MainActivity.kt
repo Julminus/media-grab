@@ -51,6 +51,18 @@ internal fun onlyPhotosFailed(stderr: String): Boolean {
     return errors.isNotEmpty() && errors.all { "[Instagram" in it && "No video formats found" in it }
 }
 
+/** A playlist or channel can hold thousands of videos and there is no cancel button; Instagram posts hold 20 at most. */
+internal const val MAX_VIDEOS = 20
+
+internal fun savedMessage(count: Int, someFailed: Boolean): String {
+    val saved = if (count > 1) "Saved $count videos to Movies/MediaGrab" else "Saved to Movies/MediaGrab"
+    return when {
+        someFailed -> "$saved\n\nOther videos at this link couldn't be downloaded."
+        count >= MAX_VIDEOS -> "$saved\n\nIf this was a playlist or channel, only its start was downloaded."
+        else -> saved
+    }
+}
+
 internal enum class Phase { IDLE, WORKING, DONE, FAILED }
 
 /**
@@ -69,6 +81,7 @@ private object Downloader {
     var error = ""
     var percent = -1f
     var uris = emptyList<Uri>()
+    var someFailed = false
     var screen: MainActivity? = null
 
     private fun update(block: Downloader.() -> Unit) = main.post { block(); screen?.render() }
@@ -102,6 +115,7 @@ private object Downloader {
         error = ""
         percent = -1f
         uris = emptyList()
+        someFailed = false
         screen?.render()
         worker.execute { download(app, link) }
     }
@@ -114,7 +128,9 @@ private object Downloader {
         val loggedIn = instagramCookies(app).exists()
         // yt-dlp rewrites its cookie file on exit; give it a throwaway copy so a logout mid-download sticks
         val cookies = File(dir, "cookies.txt")
-        fun YoutubeDLRequest.common() = addOption("--no-playlist").addOption("--cache-dir", ytCache)
+        val finished = File(dir, "finished.txt")
+        fun YoutubeDLRequest.common() = addOption("--no-playlist").addOption("--playlist-end", MAX_VIDEOS)
+            .addOption("--cache-dir", ytCache)
             .apply { if (loggedIn) addOption("--cookies", cookies.path) }
         try {
             if (loggedIn) instagramCookies(app).copyTo(cookies)
@@ -133,16 +149,21 @@ private object Downloader {
                 .addOption("--embed-metadata")
                 // numbered in multi-video posts: Instagram gives them all one title, and yt-dlp skips a name it already has
                 .addOption("-o", "${dir.path}/%(title).150B%(playlist_index& {}|)s.%(ext)s")
+                // only finished videos: a failed one can leave a silent or half-merged mp4 behind
+                .addCommands(listOf("--print-to-file", "after_move:filepath", finished.path))
+            var failure: Exception? = null // one bad video must not throw away the others
             try {
                 YoutubeDL.execute(request, null, false) { p, _, _ -> update { percent = p } }
             } catch (e: YoutubeDLException) {
-                if (!onlyPhotosFailed(e.message.orEmpty())) throw e
+                if (!onlyPhotosFailed(e.message.orEmpty())) failure = e
             }
 
-            val files = dir.listFiles { f -> f.extension == "mp4" }.orEmpty()
-            check(files.isNotEmpty()) { "No video found at that link." }
-            val saved = files.map { saveToGallery(app, it) }
-            update { uris = saved; phase = Phase.DONE }
+            val files = if (finished.exists()) finished.readLines().distinct().map(::File).filter { it.extension == "mp4" } else emptyList()
+            val saved = files.mapNotNull {
+                try { saveToGallery(app, it) } catch (e: Exception) { failure = e; null }
+            }
+            if (saved.isEmpty()) throw failure ?: IllegalStateException("No video found at that link.")
+            update { uris = saved; someFailed = failure != null; phase = Phase.DONE }
         } catch (e: Exception) {
             val raw = e.message ?: e.toString()
             var msg = friendlyError(raw)
@@ -302,7 +323,7 @@ class MainActivity : Activity() {
         uploader.show(d.uploader.isNotEmpty())
 
         message.text = when (d.phase) {
-            Phase.DONE -> if (d.uris.size > 1) "Saved ${d.uris.size} videos to Movies/MediaGrab" else "Saved to Movies/MediaGrab"
+            Phase.DONE -> savedMessage(d.uris.size, d.someFailed)
             Phase.FAILED -> d.error
             else -> when {
                 d.title.isEmpty() -> "Finding the video…"

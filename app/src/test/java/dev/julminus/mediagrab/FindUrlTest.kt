@@ -13,6 +13,14 @@ class FindUrlTest {
     }
 
     @Test
+    fun dropsPunctuationAroundTheLink() {
+        assertEquals("https://www.instagram.com/p/Cabc", findUrl("Watch https://www.instagram.com/p/Cabc."))
+        assertEquals("https://www.instagram.com/p/Cabc", findUrl("(https://www.instagram.com/p/Cabc)."))
+        assertEquals("https://www.instagram.com/p/Cabc", findUrl("<https://www.instagram.com/p/Cabc>"))
+        assertEquals("https://x.org/File:A_(b)", findUrl("https://x.org/File:A_(b)"))
+    }
+
+    @Test
     fun noLink() {
         assertNull(findUrl("just some words"))
         assertNull(findUrl(null))

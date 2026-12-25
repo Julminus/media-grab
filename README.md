@@ -10,6 +10,7 @@ Android app that downloads videos from TikTok, YouTube, Instagram and the
 - **One field.** Paste a link and the download starts on its own. Or tap **Share** in TikTok/YouTube/Instagram and pick MediaGrab.
 - **Detects the platform** for you (yt-dlp picks the right extractor).
 - **Best quality**: highest resolution, merged to `Video Title.mp4`.
+- **Posts with several videos** save every video, numbered. A playlist or channel link stops after the first 20 (per section, for a channel page).
 - **Metadata embedded**: title, uploader, upload date, description, source URL.
 - Saved to `Movies/MediaGrab`, so it shows up in your gallery. **Share video** sends it to any app.
 - **Instagram login**: tap **Log in to Instagram** and sign in on instagram.com inside the app. Login-only posts then work, and so do private accounts you follow.

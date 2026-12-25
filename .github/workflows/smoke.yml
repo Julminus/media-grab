@@ -25,7 +25,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
         with:
           gradle-version: 8.11.1
-      - run: gradle testDebugUnitTest assembleDebug -Pabi=x86_64
+      # the same build users get, signed with a key made up for this run
+      - run: |
+          keytool -genkeypair -keystore app/release.p12 -storetype PKCS12 -storepass "$KEYSTORE_PASSWORD" -alias mediagrab -keyalg RSA -dname CN=smoke
+          gradle testReleaseUnitTest assembleRelease -Pabi=x86_64
+        env:
+          KEYSTORE_PASSWORD: throwaway
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

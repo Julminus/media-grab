@@ -10,6 +10,7 @@ permissions:
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/main' # a manual run on another branch would release it
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

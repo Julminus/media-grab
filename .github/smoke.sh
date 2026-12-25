@@ -48,4 +48,12 @@ read -r x1 y1 x2 y2 < <(grep -o 'text="Log in to Instagram"[^>]*' smoke/ui-botto
 adb shell input tap $(( (x1 + x2) / 2 )) $(( (y1 + y2) / 2 ))
 sleep 15
 adb exec-out screencap -p > smoke/login.png
+# Re-opening from Recents replays the old share intent; it must not start the download again
+adb shell am force-stop dev.julminus.mediagrab
+adb shell rm -f /sdcard/ui.xml
+adb shell "am start -f 0x00100000 -n dev.julminus.mediagrab/.MainActivity -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT '$URL'"
+sleep 8
+adb exec-out screencap -p > smoke/recents.png
+adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml > smoke/ui-recents.xml
+grep -q 'text="Download"' smoke/ui-recents.xml || { echo "FAIL: old share downloaded again from Recents"; ok=1; }
 exit $ok

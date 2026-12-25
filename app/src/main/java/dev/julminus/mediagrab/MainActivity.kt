@@ -28,17 +28,27 @@ import android.widget.TextView
 import android.widget.Toast
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
+import com.yausername.youtubedl_android.YoutubeDLException
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import java.io.File
 import java.util.concurrent.Executors
 
 /** Pulls the first link out of pasted/shared text, e.g. "Check this out! https://vm.tiktok.com/x/ #fyp". */
-internal fun findUrl(text: CharSequence?): String? = text?.let { Regex("""https?://\S+""").find(it)?.value }
+internal fun findUrl(text: CharSequence?): String? {
+    val link = text?.let { Regex("""https?://[^\s<>"]+""").find(it)?.value } ?: return null
+    return link.trimEnd { it in ".,;:!'" || (it == ')' && '(' !in link) } // "(see https://…)" but keep File:Name_(x)
+}
 
 /** yt-dlp's stderr is mostly warnings; keep the ERROR line, minus its "ERROR: [Site] id: " prefix. */
 internal fun friendlyError(stderr: String): String {
     val line = stderr.lines().lastOrNull { "ERROR" in it } ?: stderr
     return line.substringAfter("ERROR: ").replace(Regex("""^\[[^\]]+] [^:]+: """), "").trim()
+}
+
+/** True when yt-dlp's only complaint is photos: an Instagram post can mix them with videos, which did download. */
+internal fun onlyPhotosFailed(stderr: String): Boolean {
+    val errors = stderr.lines().filter { it.startsWith("ERROR") }
+    return errors.isNotEmpty() && errors.all { "[Instagram" in it && "No video formats found" in it }
 }
 
 internal enum class Phase { IDLE, WORKING, DONE, FAILED }
@@ -67,6 +77,8 @@ private object Downloader {
         if (started) return
         started = true
         worker.execute {
+            // Android can kill the app mid-download, leaving the cookie copy and half a video behind
+            downloadDir(app).deleteRecursively()
             try {
                 YoutubeDL.init(app)
                 FFmpeg.init(app)
@@ -94,8 +106,10 @@ private object Downloader {
         worker.execute { download(app, link) }
     }
 
+    private fun downloadDir(app: Context) = File(app.cacheDir, "download")
+
     private fun download(app: Context, link: String) {
-        val dir = File(app.cacheDir, "download").apply { deleteRecursively(); mkdirs() }
+        val dir = downloadDir(app).apply { deleteRecursively(); mkdirs() }
         val ytCache = File(app.cacheDir, "yt-dlp").path // reused by the 2nd call, so YouTube's JS challenge is solved once
         val loggedIn = instagramCookies(app).exists()
         // yt-dlp rewrites its cookie file on exit; give it a throwaway copy so a logout mid-download sticks
@@ -104,7 +118,7 @@ private object Downloader {
             .apply { if (loggedIn) addOption("--cookies", cookies.path) }
         try {
             if (loggedIn) instagramCookies(app).copyTo(cookies)
-            val info = YoutubeDL.getInfo(YoutubeDLRequest(link).common())
+            val info = YoutubeDL.getInfo(YoutubeDLRequest(link).common().addOption("--ignore-errors")) // photos in a mixed post
             update {
                 platform = info.extractorKey.orEmpty()
                 title = info.title.orEmpty()
@@ -117,8 +131,13 @@ private object Downloader {
                 .addOption("--merge-output-format", "mp4")
                 .addOption("--recode-video", "mp4") // no-op for mp4; re-encodes the rare codec mp4 can't hold (e.g. .ogv)
                 .addOption("--embed-metadata")
-                .addOption("-o", "${dir.path}/%(title).150B.%(ext)s")
-            YoutubeDL.execute(request, null, false) { p, _, _ -> update { percent = p } }
+                // numbered in multi-video posts: Instagram gives them all one title, and yt-dlp skips a name it already has
+                .addOption("-o", "${dir.path}/%(title).150B%(playlist_index& {}|)s.%(ext)s")
+            try {
+                YoutubeDL.execute(request, null, false) { p, _, _ -> update { percent = p } }
+            } catch (e: YoutubeDLException) {
+                if (!onlyPhotosFailed(e.message.orEmpty())) throw e
+            }
 
             val files = dir.listFiles { f -> f.extension == "mp4" }.orEmpty()
             check(files.isNotEmpty()) { "No video found at that link." }
@@ -127,7 +146,7 @@ private object Downloader {
         } catch (e: Exception) {
             val raw = e.message ?: e.toString()
             var msg = friendlyError(raw)
-            if ("[Instagram]" in raw && !loggedIn) msg += "\n\nTap \"Log in to Instagram\" below, then try again."
+            if (raw.contains("[instagram", ignoreCase = true) && !loggedIn) msg += "\n\nTap \"Log in to Instagram\" below, then try again."
             update { error = msg; phase = Phase.FAILED }
         } finally {
             dir.deleteRecursively()
@@ -224,7 +243,9 @@ class MainActivity : Activity() {
     }
 
     private fun handleShare(intent: Intent) {
-        findUrl(intent.getStringExtra(Intent.EXTRA_TEXT))?.let { url.setText(it) } // the text watcher starts it
+        // Re-opening from Recents hands back the old share; don't download it a second time
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        findUrl(intent.getCharSequenceExtra(Intent.EXTRA_TEXT))?.let { url.setText(it) } // the text watcher starts it
     }
 
     private fun paste() {

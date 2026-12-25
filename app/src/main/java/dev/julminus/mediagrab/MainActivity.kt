@@ -183,15 +183,21 @@ private object Downloader {
             put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/MediaGrab")
             put(MediaStore.Video.Media.IS_PENDING, 1)
         }
-        val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)
+        // Android numbers a repeated name but gives up after 32, and every post by one Instagram user has the same title
+        fun <T> renameIfTaken(values: ContentValues, write: () -> T): T = try { write() } catch (e: IllegalStateException) {
+            values.put(MediaStore.Video.Media.DISPLAY_NAME, "${file.nameWithoutExtension} ${System.currentTimeMillis()}.mp4")
+            write()
+        }
+        val uri = renameIfTaken(values) { resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) }
             ?: error("Couldn't create the file in Movies/MediaGrab.")
         try {
             resolver.openOutputStream(uri)!!.use { out -> file.inputStream().use { it.copyTo(out) } }
+            val done = ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }
+            renameIfTaken(done) { resolver.update(uri, done, null, null) } // the final name is only claimed here
         } catch (e: Exception) {
             resolver.delete(uri, null, null) // don't leave a half-written video behind
             throw e
         }
-        resolver.update(uri, ContentValues().apply { put(MediaStore.Video.Media.IS_PENDING, 0) }, null, null)
         return uri
     }
 }
